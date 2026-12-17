@@ -37,6 +37,9 @@ Reads the room instead of an object: how bright it is in lux, and its color temp
 (2700 K is a warm bulb, 6500 K is daylight), with a swatch of the light's own tint. It updates live until
 ctrl-c. Piped, it prints one reading and exits: `holdhue light | pbcopy`.
 
+In the app, press **L** for the same reading full screen: the page goes dark so the screen's own light
+doesn't count, and a circle glows in the room light's own color.
+
 `[ from source ]`
 
 ```sh

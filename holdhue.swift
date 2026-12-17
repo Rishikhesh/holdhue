@@ -11,7 +11,8 @@
 //
 // Keys (also shown on screen, and clickable):
 //   esc    quit                   D  your colors             C  copy as hex, rgb or oklch
-//   ?      how it works           M  sound on or off         F  follow on X
+//   ?      how it works           M  sound on or off         F  follow on GitHub
+//   L      the room's light: brightness and color temperature
 //   space  measure now            W  measure your own white (not shown on screen; it ships calibrated)
 //
 // `holdhue light` instead reads the room's light in Terminal: brightness in lux and color temperature in kelvin.
@@ -198,22 +199,27 @@ func tint(_ c: V3) -> V3 {
   let r = 3.2406 * X - 1.5372 - 0.4986 * Z, g = -0.9689 * X + 1.8758 + 0.0415 * Z, b = 0.0557 * X - 0.2040 + 1.0570 * Z, m = max(r, g, b)
   return (gam(r / m), gam(g / m), gam(b / m))
 }
+// one reading of the room, smoothed over the last 8 (about a second): lux, kelvin, and the light's own X Y Z
+var roomLK: [V3] = [], roomXYZ: [V3] = []
+func readRoom() -> (lux: Double, k: Double, c: V3) {
+  if let e = copyEvent(sensor, ALS, 0, 0) {
+    let c = (getFloat(e, field(7)), getFloat(e, field(8)), getFloat(e, field(9))), k = getFloat(e, field(10))
+    roomLK = Array((roomLK + [(getFloat(e, field(0)), k > 0 ? k : kelvin(c), 0)]).suffix(8))
+    roomXYZ = Array((roomXYZ + [c]).suffix(8))
+  }
+  let m = mean(roomLK); return (m.0, m.1, mean(roomXYZ))
+}
 func lightMeter() -> Never {
   if tty {
     out("  " + bold("holdhue light")); out("    " + dim("The room's light, read by the sensor beside your camera. Ctrl-c quits.")); out()
     print("\u{1B}[?25l", terminator: ""); signal(SIGINT) { _ in print("\n\u{1B}[?25h"); exit(0) }
   }
-  var lk: [V3] = [], xyz: [V3] = [], drawn = false
+  var drawn = false
   while true {
-    if let e = copyEvent(sensor, ALS, 0, 0) {
-      let c = (getFloat(e, field(7)), getFloat(e, field(8)), getFloat(e, field(9))), k = getFloat(e, field(10))
-      lk = Array((lk + [(getFloat(e, field(0)), k > 0 ? k : kelvin(c), 0)]).suffix(8))    // smoothed over the last second
-      xyz = Array((xyz + [c]).suffix(8))
-    }
-    let (lux, k, _) = mean(lk), c = mean(xyz), dark = lux < 1 || c.1 <= 0
+    let (lux, k, c) = readRoom(), dark = lux < 1 || c.1 <= 0
     let kText = dark ? "" : String(format: "%.0f K", (k / 50).rounded() * 50)
     if !tty {                                             // piped: one reading, then exit
-      if lk.count < 8 { usleep(125_000); continue }
+      if roomLK.count < 8 { usleep(125_000); continue }
       out(String(format: "%.0f lux", lux) + (dark ? "" : "\t" + kText)); exit(0)
     }
     let l1 = (dark ? "        " : swatch(tint(c))) + bold(String(format: "%.0f lux", lux).padding(toLength: 12, withPad: " ", startingAt: 0)) + dim(roomName(lux))
@@ -430,6 +436,62 @@ final class HowView: NSView {
   override func mouseDown(with e: NSEvent) { toggleHow() }
 }
 
+// The room's light, in the window: the same reading as `holdhue light`. The page is dark so the screen's own light
+// doesn't count, and the orb is lit with the room light's own tint.
+final class RoomView: NSView {
+  let orb = NSView(), kText = NSTextField(labelWithString: ""), kName = NSTextField(labelWithString: ""), luxText = NSTextField(labelWithString: "")
+  let bar = CAGradientLayer(), marker = NSView()
+  // the scale from warm to cool: roughly what a light of each temperature looks like
+  static let STOPS: [(Double, Int)] = [(2000, 0xFF8912), (3000, 0xFFB46B), (4000, 0xFFD1A3), (5000, 0xFFE4CE), (6500, 0xFFF9FD), (8000, 0xE3E9FF)]
+  static func pos(_ k: Double) -> Double { max(0, min(1, (k - 2000) / 6000)) }
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true; layer?.backgroundColor = NSColor(white: 0.05, alpha: 1).cgColor
+    let W = frame.width, cy = frame.height / 2
+    func put(_ t: NSTextField, _ size: CGFloat, _ w: NSFont.Weight, _ a: CGFloat, _ r: NSRect, _ align: NSTextAlignment = .center) {
+      t.font = .systemFont(ofSize: size, weight: w); t.textColor = NSColor(white: 1, alpha: a); t.alignment = align; t.frame = r; addSubview(t)
+    }
+    orb.frame = NSRect(x: W / 2 - 80, y: cy + 100, width: 160, height: 160); orb.wantsLayer = true
+    orb.layer!.cornerRadius = 80; orb.layer!.shadowOpacity = 0.6; orb.layer!.shadowRadius = 60; orb.layer!.shadowOffset = .zero
+    addSubview(orb)
+    put(kText, 64, .semibold, 1, NSRect(x: 0, y: cy, width: W, height: 78))
+    put(kName, 20, .regular, 0.62, NSRect(x: 0, y: cy - 36, width: W, height: 28))
+    let BW: CGFloat = 420, bx = W / 2 - BW / 2, by = cy - 84
+    bar.frame = CGRect(x: bx, y: by, width: BW, height: 6); bar.cornerRadius = 3
+    bar.startPoint = CGPoint(x: 0, y: 0.5); bar.endPoint = CGPoint(x: 1, y: 0.5)
+    bar.colors = Self.STOPS.map { ns(fromHex($0.1)).cgColor }; bar.locations = Self.STOPS.map { NSNumber(value: Self.pos($0.0)) }
+    layer!.addSublayer(bar)
+    marker.frame = NSRect(x: bx, y: by - 6, width: 3, height: 18); marker.wantsLayer = true
+    marker.layer!.backgroundColor = NSColor.white.cgColor; marker.layer!.cornerRadius = 1.5; addSubview(marker)
+    put(NSTextField(labelWithString: "warm  2000 K"), 12, .medium, 0.45, NSRect(x: bx, y: by - 28, width: 200, height: 16), .left)
+    put(NSTextField(labelWithString: "8000 K  cool"), 12, .medium, 0.45, NSRect(x: bx + BW - 200, y: by - 28, width: 200, height: 16), .right)
+    put(luxText, 17, .medium, 0.85, NSRect(x: 0, y: by - 84, width: W, height: 24))
+    let note = NSTextField(labelWithString: "The screen goes dark so its own light doesn't count. Read by the sensor beside the camera; the camera stays off.")
+    put(note, 13, .regular, 0.45, NSRect(x: 0, y: by - 118, width: W, height: 20))
+    let back = NSMutableAttributedString(string: "esc   ", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white])
+    back.append(NSAttributedString(string: "Back to measuring", attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: NSColor.white]))
+    let b = KeyButton(title: "", target: nil, action: nil)
+    b.isBordered = false; b.refusesFirstResponder = true; b.attributedTitle = back
+    b.target = b; b.action = #selector(KeyButton.go); b.run = { toggleRoom() }
+    let bw = b.fittingSize.width + 44
+    b.frame = NSRect(x: W / 2 - bw / 2, y: by - 186, width: bw, height: 40)
+    b.wantsLayer = true; b.layer?.cornerRadius = 20; b.layer?.borderWidth = 1
+    b.layer?.borderColor = NSColor(white: 1, alpha: 0.22).cgColor; b.layer?.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
+    addSubview(b)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func update() {
+    let (lux, k, c) = readRoom(), dark = lux < 1 || c.1 <= 0
+    orb.isHidden = dark; marker.isHidden = dark
+    kText.stringValue = dark ? "Too dark" : String(format: "%.0f K", (k / 50).rounded() * 50)
+    kName.stringValue = dark ? "to read the light's color" : tempName(k)
+    luxText.stringValue = String(format: "%.0f lux   ·   ", lux) + roomName(lux)
+    guard !dark else { return }
+    let t = ns(tint(c)).cgColor; orb.layer!.backgroundColor = t; orb.layer!.shadowColor = t
+    marker.frame.origin.x = bar.frame.minX + CGFloat(Self.pos(k)) * bar.frame.width - 1.5
+  }
+}
+
 // MARK: the window
 final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true } }
 let app = NSApplication.shared
@@ -538,7 +600,8 @@ func progress(_ f: Double, _ text: String) {
 }
 let deck = DeckView(frame: root.bounds); deck.isHidden = true; root.addSubview(deck)
 let how = HowView(frame: root.bounds, notchDepth: screen.safeAreaInsets.top); how.isHidden = true; root.addSubview(how)
-func overlayOpen() -> Bool { !deck.isHidden || !how.isHidden }
+let roomView = RoomView(frame: root.bounds); roomView.isHidden = true; root.addSubview(roomView)
+func overlayOpen() -> Bool { !deck.isHidden || !how.isHidden || !roomView.isHidden }
 win.setFrame(screen.frame, display: true)
 win.makeKeyAndOrderFront(nil); app.activate(ignoringOtherApps: true)
 app.presentationOptions = [.hideDock, .hideMenuBar]
@@ -866,7 +929,7 @@ func quit() {
 func toggleDeck() {
   guard state == .watching || state == .hold else { return }
   if state == .hold { backToWatching(cool: 0.5) }
-  if !how.isHidden { how.isHidden = true }
+  how.isHidden = true; roomView.isHidden = true
   deck.sel = max(0, min(picks.count, DECK_N) - 1); deck.isHidden.toggle(); deck.needsDisplay = true
   root.addSubview(hintBar, positioned: .above, relativeTo: deck)
   paintHints(hintInk()); layoutHints()
@@ -891,10 +954,18 @@ func deckPick() -> Pick? {
 func toggleHow() {
   guard state == .watching || state == .hold else { return }
   if state == .hold { backToWatching(cool: 0.5) }
-  if !deck.isHidden { deck.isHidden = true }
+  deck.isHidden = true; roomView.isHidden = true
   if how.isHidden { how.refresh(); how.update(live) }
   how.isHidden.toggle(); sfx.play("tick")
   if how.isHidden { cooldownUntil = Date().addingTimeInterval(0.6) }
+}
+func toggleRoom() {
+  guard state == .watching || state == .hold else { return }
+  if state == .hold { backToWatching(cool: 0.5) }
+  deck.isHidden = true; how.isHidden = true
+  if roomView.isHidden { roomLK = []; roomXYZ = []; roomView.update() }     // fresh readings, not ones from before it opened
+  roomView.isHidden.toggle(); sfx.play("tick")
+  if roomView.isHidden { cooldownUntil = Date().addingTimeInterval(0.6) }
 }
 let WHITE: V3 = (1, 1, 1)
 func onDeck() -> V3? { deck.isHidden ? nil : WHITE }
@@ -916,7 +987,7 @@ func deleteFromDeck() {
   guard !deck.isHidden, let p = deckPick(), let i = picks.firstIndex(where: { $0.n == p.n && $0.when == p.when }) else { return }
   picks.remove(at: i); deck.sel = max(0, min(deck.sel, min(picks.count, DECK_N) - 1)); deck.needsDisplay = true; sfx.play("tick")
 }
-addHint("esc", "Quit") { if !how.isHidden { toggleHow() } else if !deck.isHidden { toggleDeck() } else { quit() } }
+addHint("esc", "Quit") { if !roomView.isHidden { toggleRoom() } else if !how.isHidden { toggleHow() } else if !deck.isHidden { toggleDeck() } else { quit() } }
 addHint("D", "Your colors") { sfx.play("tick"); toggleDeck() }
 addHint("C", "Copy as hex, rgb or oklch") { cycleFormat() }
 func setWhite() {
@@ -925,6 +996,7 @@ func setWhite() {
   sfx.play("tick"); settingWhite = true; showLabels(false); msgUntil = nil; fade(arrow, 1)
   say("Hold something white against the top of the screen", sub: "Paper, a white shirt, a napkin. Every color is then measured against it.")
 }
+addHint("L", "Room light") { toggleRoom() }
 addHint("?", "How it works") { toggleHow() }
 func toggleSound() {
   sfx.on.toggle(); if !sfx.on { sfx.stopRise() } else { sfx.play("tick") }
@@ -952,7 +1024,8 @@ NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
     return nil
   }
   switch key {
-  case "\u{1b}": if !how.isHidden { toggleHow() } else if !deck.isHidden { toggleDeck() } else { quit() }
+  case "\u{1b}": if !roomView.isHidden { toggleRoom() } else if !how.isHidden { toggleHow() } else if !deck.isHidden { toggleDeck() } else { quit() }
+  case "l": toggleRoom()
   case "?", "/", "h": toggleHow()
   case "q": quit()
   case "d": sfx.play("tick"); toggleDeck()
@@ -1217,6 +1290,7 @@ Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
     lastSensorText = now
     sensorL.stringValue = String(format: "sensor  X %5.1f  Y %5.1f  Z %5.1f   camera off", live.0, live.1, live.2)
     if !how.isHidden { how.update(live) }
+    if !roomView.isHidden { roomView.update() }
   }
 }
 app.run()
