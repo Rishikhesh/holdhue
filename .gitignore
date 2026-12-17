@@ -1,0 +1,5 @@
+build/
+camcolorreveal
+.build.log
+.DS_Store
+dist/
