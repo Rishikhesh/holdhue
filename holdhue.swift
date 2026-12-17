@@ -13,6 +13,8 @@
 //   esc    quit                   D  your colors             C  copy as hex, rgb or oklch
 //   ?      how it works           M  sound on or off         F  follow on X
 //   space  measure now            W  measure your own white (not shown on screen; it ships calibrated)
+//
+// `holdhue light` instead reads the room's light in Terminal: brightness in lux and color temperature in kelvin.
 //   In your colors: click or use the arrow keys to choose, return copies, delete removes.
 import AppKit
 import AVFAudio          // for the sound effects (AVAudioEngine); nothing here uses the camera
@@ -39,6 +41,13 @@ func bold(_ s: String) -> String { ansi("1", s) }
 func dim(_ s: String) -> String { ansi("2", s) }
 func out(_ s: String = "") { print(s); fflush(stdout) }
 let SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+// holdhue light reads the room instead of an object; anything else prints how to use it
+let lightMode = CommandLine.arguments.dropFirst().first == "light"
+if let a = CommandLine.arguments.dropFirst().first, a != "light" {
+  out("usage: holdhue          hold something to the screen and read its color")
+  out("       holdhue light    read the room's light: brightness and color temperature")
+  exit(a == "-h" || a == "--help" ? 0 : 1)
+}
 func fail(_ title: String, _ lines: [String], code: Int32) -> Never {
   out("  ✕ " + bold(title)); for l in lines { out("    " + dim(l)) }; out(); exit(code)
 }
@@ -165,6 +174,55 @@ func ns(_ c: V3, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: c.0, green: c.1
 func luma(_ c: V3) -> Double { 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2) }
 struct Pick { let c: V3; let n: Int; let when: Date }
 var picks: [Pick] = []
+
+// MARK: holdhue light
+// The sensor's own readings of the room: field 0 is brightness in lux and field 10 its color temperature in
+// kelvin, both as macOS computes them for auto-brightness and True Tone. Runs in Terminal, without the fullscreen
+// window, so the screen's glow doesn't mix in.
+func roomName(_ lux: Double) -> String {
+  lux < 1 ? "dark" : lux < 50 ? "dim, like a lamp-lit room" : lux < 300 ? "ordinary indoor light" : lux < 1000 ? "bright, like an office"
+    : lux < 10_000 ? "daylight through a window" : "direct sunlight"
+}
+func tempName(_ k: Double) -> String {
+  k < 2400 ? "very warm, like candlelight" : k < 3300 ? "warm white, like a household bulb" : k < 4500 ? "neutral white"
+    : k < 6000 ? "daylight white" : "cool, like shade or an overcast sky"
+}
+// McCamy's formula, for sensors that don't report a temperature themselves
+func kelvin(_ c: V3) -> Double {
+  let x = c.0 / (c.0 + c.1 + c.2), y = c.1 / (c.0 + c.1 + c.2), n = (x - 0.3320) / (0.1858 - y)
+  return 449 * n * n * n + 3525 * n * n + 6823.3 * n + 5520.33
+}
+// the light's own tint, at full brightness, for the swatch
+func tint(_ c: V3) -> V3 {
+  let X = c.0 / c.1, Z = c.2 / c.1
+  let r = 3.2406 * X - 1.5372 - 0.4986 * Z, g = -0.9689 * X + 1.8758 + 0.0415 * Z, b = 0.0557 * X - 0.2040 + 1.0570 * Z, m = max(r, g, b)
+  return (gam(r / m), gam(g / m), gam(b / m))
+}
+func lightMeter() -> Never {
+  if tty {
+    out("  " + bold("holdhue light")); out("    " + dim("The room's light, read by the sensor beside your camera. Ctrl-c quits.")); out()
+    print("\u{1B}[?25l", terminator: ""); signal(SIGINT) { _ in print("\n\u{1B}[?25h"); exit(0) }
+  }
+  var lk: [V3] = [], xyz: [V3] = [], drawn = false
+  while true {
+    if let e = copyEvent(sensor, ALS, 0, 0) {
+      let c = (getFloat(e, field(7)), getFloat(e, field(8)), getFloat(e, field(9))), k = getFloat(e, field(10))
+      lk = Array((lk + [(getFloat(e, field(0)), k > 0 ? k : kelvin(c), 0)]).suffix(8))    // smoothed over the last second
+      xyz = Array((xyz + [c]).suffix(8))
+    }
+    let (lux, k, _) = mean(lk), c = mean(xyz), dark = lux < 1 || c.1 <= 0
+    let kText = dark ? "" : String(format: "%.0f K", (k / 50).rounded() * 50)
+    if !tty {                                             // piped: one reading, then exit
+      if lk.count < 8 { usleep(125_000); continue }
+      out(String(format: "%.0f lux", lux) + (dark ? "" : "\t" + kText)); exit(0)
+    }
+    let l1 = (dark ? "        " : swatch(tint(c))) + bold(String(format: "%.0f lux", lux).padding(toLength: 12, withPad: " ", startingAt: 0)) + dim(roomName(lux))
+    let l2 = "        " + (dark ? dim("too dark to read its color") : bold(kText.padding(toLength: 12, withPad: " ", startingAt: 0)) + dim(tempName(k)))
+    print((drawn ? "\u{1B}[1A\r" : "") + "\u{1B}[2K  " + l1 + "\n\u{1B}[2K  " + l2, terminator: ""); fflush(stdout); drawn = true
+    usleep(125_000)
+  }
+}
+if lightMode { lightMeter() }
 
 // MARK: the light (drawn with Metal in extended dynamic range, so it can be brighter than white)
 let MSL = """

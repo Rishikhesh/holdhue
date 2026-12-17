@@ -27,6 +27,16 @@ holdhue
 Homebrew builds it from source on your Mac (one Swift file, no dependencies), so there's nothing to notarize
 and nothing downloaded but the source.
 
+`[ the room's light ]`
+
+```sh
+holdhue light
+```
+
+Reads the room instead of an object: how bright it is in lux, and its color temperature in kelvin
+(2700 K is a warm bulb, 6500 K is daylight), with a swatch of the light's own tint. It updates live until
+ctrl-c. Piped, it prints one reading and exits: `holdhue light | pbcopy`.
+
 `[ from source ]`
 
 ```sh
