@@ -1,4 +1,4 @@
-// camcolorreveal: your MacBook reads the color of what you hold up to its screen, with the camera off.
+// holdhue: your MacBook reads the color of what you hold up to its screen, with the camera off.
 //
 // Hold something flat against the top of the screen. The screen lights it with bright white, goes black for a
 // moment, then lights it again, while the light sensor next to the camera reads each step. The difference between
@@ -54,7 +54,7 @@ func builtInScreenOn() -> Bool {
 if !builtInScreenOn() {
   // wait for it rather than quit, since opening the lid is all it takes
   out("  ↑ " + bold("Open your MacBook's lid"))
-  out("    " + dim("camcolorreveal reads the light sensor next to the camera,"))
+  out("    " + dim("holdhue reads the light sensor next to the camera,"))
   out("    " + dim("so the lid has to be open. It starts on its own."))
   out()
   if tty { print("\u{1B}[?25l", terminator: ""); signal(SIGINT) { _ in print("\r\u{1B}[2K\u{1B}[?25h"); exit(130) } }
@@ -88,10 +88,10 @@ func findSensor() -> P? {
 }
 var sensor = findSensor()
 if sensor == nil {
-  fail("This Mac has no light sensor camcolorreveal can read", ["It needs a MacBook with True Tone:", "MacBook Pro from 2018 on, or MacBook Air from 2019 on."], code: 2)
+  fail("This Mac has no light sensor holdhue can read", ["It needs a MacBook with True Tone:", "MacBook Pro from 2018 on, or MacBook Air from 2019 on."], code: 2)
 }
 var sawColor = false, noColorShown = false, shownPicks = 0
-let debug = ProcessInfo.processInfo.environment["CAMCOLORREVEAL_DEBUG"] != nil    // CAMCOLORREVEAL_DEBUG=1 prints each scan's numbers
+let debug = ProcessInfo.processInfo.environment["HOLDHUE_DEBUG"] != nil    // HOLDHUE_DEBUG=1 prints each scan's numbers
 typealias V3 = (Double, Double, Double)
 // a color as a small block in the terminal: 24-bit where the terminal supports it, else the nearest of 256 colors
 let trueColor = ["truecolor", "24bit"].contains(ProcessInfo.processInfo.environment["COLORTERM"]?.lowercased() ?? "")
@@ -116,7 +116,7 @@ func median(_ a: [Double]) -> Double { let s = a.sorted(); return s.isEmpty ? 0 
 // light is about the same whatever the setting. `ref` is a white object lit that way, measured on an M5 Max
 // MacBook Pro. W measures your own white object instead and remembers it.
 var ref: V3 = (641.7, 674.2, 712.8)
-if let a = UserDefaults.standard.array(forKey: "camcolorreveal.white") as? [Double], a.count == 3 { ref = (a[0], a[1], a[2]) }
+if let a = UserDefaults.standard.array(forKey: "holdhue.white") as? [Double], a.count == 3 { ref = (a[0], a[1], a[2]) }
 func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
 func gam(_ v: Double) -> Double { let c = max(0, min(1, v)); return c <= 0.0031308 ? 12.92 * c : 1.055 * pow(c, 1 / 2.4) - 0.055 }
 func rgb(_ d: V3) -> V3 {
@@ -381,7 +381,7 @@ func isBuiltIn(_ s: NSScreen) -> Bool {
   (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDisplayIsBuiltin($0.uint32Value) != 0 } ?? false
 }
 guard let screen = NSScreen.screens.first(where: isBuiltIn) else {
-  fail("camcolorreveal needs the MacBook's own screen", ["It reads the light sensor next to the camera.", "Open the lid and run it again."], code: 1)
+  fail("holdhue needs the MacBook's own screen", ["It reads the light sensor next to the camera.", "Open the lid and run it again."], code: 1)
 }
 let W = screen.frame.width, H = screen.frame.height
 DECK_N = max(1, min(7, Int(W - 68) / 228))
@@ -436,16 +436,16 @@ root.addSubview(hintBar)
 let logoLink = KeyButton(title: "", target: nil, action: nil)
 logoLink.isBordered = false; logoLink.isTransparent = true; logoLink.refusesFirstResponder = true
 logoLink.target = logoLink; logoLink.action = #selector(KeyButton.go); logoLink.frame = brand.frame.insetBy(dx: -6, dy: -6)
-logoLink.run = { if brand.alphaValue > 0.5 { NSWorkspace.shared.open(URL(string: "https://github.com/Rishikhesh/camcolorreveal")!) } }
+logoLink.run = { if brand.alphaValue > 0.5 { NSWorkspace.shared.open(URL(string: "https://github.com/Rishikhesh/holdhue")!) } }
 root.addSubview(logoLink)
-// "rishikhesh/camcolorreveal" beside the logo; a click opens the page
+// "rishikhesh/holdhue" beside the logo; a click opens the page
 let site = KeyButton(title: "", target: nil, action: nil)
 site.isBordered = false; site.refusesFirstResponder = true; site.target = site; site.action = #selector(KeyButton.go)
-site.run = { if site.alphaValue > 0.5 { NSWorkspace.shared.open(URL(string: "https://github.com/Rishikhesh/camcolorreveal")!) } }
+site.run = { if site.alphaValue > 0.5 { NSWorkspace.shared.open(URL(string: "https://github.com/Rishikhesh/holdhue")!) } }
 site.alphaValue = 0; root.addSubview(site)
 func paintSite(_ ink: NSColor) {
   let t = NSMutableAttributedString(string: "rishikhesh/", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .regular), .foregroundColor: ink.withAlphaComponent(0.55)])
-  t.append(NSAttributedString(string: "camcolorreveal", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: ink]))
+  t.append(NSAttributedString(string: "holdhue", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: ink]))
   site.attributedTitle = t
   site.frame = NSRect(x: 56 + 24 + 12, y: 36, width: site.fittingSize.width, height: 20); layoutHints()
 }
@@ -589,7 +589,7 @@ func moving(_ now: Date) -> Bool {
 // MARK: how bright the screen is
 // The brightness setting (0 to 1, the one the brightness keys and auto-brightness change), read through
 // DisplayServices, the private framework the brightness keys use. Below half, the screen can't reach its cap even at
-// its HDR maximum (at 22%, a red hat read 30 times dimmer than at 100%), so camcolorreveal asks for at least half.
+// its HDR maximum (at 22%, a red hat read 30 times dimmer than at 100%), so holdhue asks for at least half.
 typealias GetBrightness = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
 let getBrightness: GetBrightness? = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
   .flatMap { dlsym($0, "DisplayServicesGetBrightness") }.map { unsafeBitCast($0, to: GetBrightness.self) }
@@ -789,7 +789,7 @@ func finishScan() {
   }
   fails = 0
   if settingWhite {
-    ref = d; UserDefaults.standard.set([d.0, d.1, d.2], forKey: "camcolorreveal.white"); settingWhite = false; backToWatching(cool: 0.5); sfx.play("done"); haptic(.generic)
+    ref = d; UserDefaults.standard.set([d.0, d.1, d.2], forKey: "holdhue.white"); settingWhite = false; backToWatching(cool: 0.5); sfx.play("done"); haptic(.generic)
     armed = false; liftHintAt = Date().addingTimeInterval(3.5); note("White is set", sub: "Every color is now measured against it. Hold up anything."); return
   }
   progress(1, ""); fade(progWrap, 0, 0.9); scanWord("Got it", onBlack: false); sfx.play("done"); haptic(.generic)
@@ -880,7 +880,7 @@ func follow() {
 }
 addHint("F", "Follow on GitHub") { follow() }
 paintChrome(); sayIdle(); chrome(true, 0.8)
-if ProcessInfo.processInfo.environment["CAMCOLORREVEAL_AGAIN"] == nil {
+if ProcessInfo.processInfo.environment["HOLDHUE_AGAIN"] == nil {
   out("  ✓ " + bold("Open on your MacBook's screen"))
   out("    " + dim("Hold something against the top of the screen. Esc quits."))
   out()
@@ -936,12 +936,12 @@ NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDi
 func screensChanged() {
   guard let s = NSScreen.screens.first(where: isBuiltIn) else {
     if shownPicks > 0 { out() }
-    out("  ↓ " + bold("The lid closed, so camcolorreveal stopped")); out("    " + dim("Open it and run camcolorreveal again.")); out()
+    out("  ↓ " + bold("The lid closed, so holdhue stopped")); out("    " + dim("Open it and run holdhue again.")); out()
     exit(0)
   }
   if s.frame.size != screen.frame.size {
     // a new resolution: start over, laid out for it (same process, so the terminal and the install folder stay)
-    _ = setenv("CAMCOLORREVEAL_AGAIN", "1", 1)
+    _ = setenv("HOLDHUE_AGAIN", "1", 1)
     let path = Bundle.main.executablePath ?? CommandLine.arguments[0]
     var args = CommandLine.arguments.map { strdup($0) } + [nil]
     _ = execv(path, &args)

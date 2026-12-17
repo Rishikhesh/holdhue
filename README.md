@@ -1,10 +1,10 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# camcolorreveal
+# holdhue
 
 **Hold anything against your MacBook's screen and it tells you the color. The camera stays off.**
 
-Next to the camera is a small light sensor that macOS uses for True Tone. It only measures light, so camcolorreveal
+Next to the camera is a small light sensor that macOS uses for True Tone. It only measures light, so holdhue
 turns the screen into a lamp for it: the screen shines white onto whatever you hold there, and what bounces back
 into the sensor is that thing's color. Then the screen flashes black for a moment, so the sensor can measure the
 room's own light and take it away. A red Santa hat reads #D42E3F.
@@ -20,8 +20,8 @@ room's own light and take it away. A red Santa hat reads #D42E3F.
 ## 02 / install
 
 ```sh
-brew install rishikhesh/tap/camcolorreveal
-camcolorreveal
+brew install rishikhesh/tap/holdhue
+holdhue
 ```
 
 Homebrew builds it from source on your Mac (one Swift file, no dependencies), so there's nothing to notarize
@@ -30,10 +30,10 @@ and nothing downloaded but the source.
 `[ from source ]`
 
 ```sh
-git clone https://github.com/Rishikhesh/camcolorreveal
-cd camcolorreveal
+git clone https://github.com/Rishikhesh/holdhue
+cd holdhue
 ./build.sh
-./camcolorreveal
+./holdhue
 ```
 
 Every color you measure is copied to the clipboard right away, and they're all listed in Terminal when you quit.
@@ -69,7 +69,7 @@ light      its color             light cancels
 
 **The sensor.** It's the ambient light sensor macOS uses for auto-brightness and True Tone. On True Tone
 MacBooks it has several color channels, and macOS turns them into CIE X, Y and Z, the standard numbers for a
-color as the eye sees it. There's no public API for it. camcolorreveal reads it through IOKit's private HID event
+color as the eye sees it. There's no public API for it. holdhue reads it through IOKit's private HID event
 system (`IOHIDServiceClientCopyEvent`, event type 12, fields 7 to 9), many times a second. Reading it
 needs no permission.
 
@@ -94,12 +94,12 @@ or from nothing pressed close), it says "Nothing came back" and doesn't guess.
 **Knowing something is there.** The top of the screen glows past white. In a dim room, something held against
 it bounces that glow back, and the sensor's reading rises well above the room's. In a lit room, the room light it
 blocks and the glow it bounces back can come out about even, so every 1.3 seconds the glow brightens for a moment.
-Room light doesn't change with the glow, but light bounced off something on the glass does. Either way, camcolorreveal
+Room light doesn't change with the glow, but light bounced off something on the glass does. Either way, holdhue
 waits for the reading to hold steady, then measures. As something comes close, the glow reaches further down the
 screen, so you can see it react past whatever you're holding. It learns the room's level only while nothing is
 near, and it pauses while the Mac is moving, using the built-in accelerometer. Press space to measure right away.
 
-**The code.** One Swift file, [camcolorreveal.swift](camcolorreveal.swift), with no dependencies.
+**The code.** One Swift file, [holdhue.swift](holdhue.swift), with no dependencies.
 
 ## 05 / caveats
 
